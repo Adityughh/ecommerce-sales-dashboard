@@ -1,0 +1,46 @@
+name: Weekly KPI Refresh
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'   # Every Monday at 06:00 UTC
+  workflow_dispatch:        # Allow manual trigger
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run ETL pipeline
+        env:
+          DB_URL: ${{ secrets.DB_URL }}
+        run: |
+          python etl/extract.py
+          python etl/transform.py
+          python etl/load.py
+
+      - name: Run anomaly detection & send alerts
+        env:
+          DB_URL: ${{ secrets.DB_URL }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+        run: python alerts/scheduler.py --run-once
+
+      - name: Upload KPI report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kpi-report-${{ github.run_id }}
+          path: reports/weekly_kpi_report.csv
+          retention-days: 90
